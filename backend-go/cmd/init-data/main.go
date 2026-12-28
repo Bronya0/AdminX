@@ -1,9 +1,10 @@
 // Package main 是 init-data 命令：初始化超级用户、默认角色、默认菜单。
 //
 // 用法:
-//   go run ./cmd/init-data --username admin --password 'YourStr0ng!Pass'
 //
-// --password 未提供时自动生成随机密码并打印一次（不再提供 admin123 等默认弱口令）。
+//	go run ./cmd/init-data --username admin --password-file /run/secrets/initial_password
+//
+// --password 和 --password-file 均未提供时自动生成随机密码并打印一次。
 package main
 
 import (
@@ -26,11 +27,37 @@ import (
 	"gorm.io/datatypes"
 )
 
+// readPasswordFile 只移除文件末尾的换行，不改变口令里的空格；错误时绝不回退到打印随机口令。
+func readPasswordFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	pw := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
+	if pw == "" || strings.ContainsAny(pw, "\r\n") {
+		return "", errors.New("密码文件必须是非空单行文本")
+	}
+	return pw, nil
+}
+
 func main() {
 	username := flag.String("username", "admin", "超级管理员用户名")
 	password := flag.String("password", "", "超级管理员密码（不提供则随机生成并打印一次）")
+	passwordFile := flag.String("password-file", "", "从文件读取初始密码，不能与 --password 同时使用")
 	configPath := flag.String("config", "", "配置文件路径")
 	flag.Parse()
+	if *passwordFile != "" {
+		if *password != "" {
+			fmt.Fprintln(os.Stderr, "--password 和 --password-file 不能同时使用")
+			os.Exit(2)
+		}
+		pw, err := readPasswordFile(*passwordFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "读取密码文件失败: %v\n", err)
+			os.Exit(1)
+		}
+		*password = pw
+	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {

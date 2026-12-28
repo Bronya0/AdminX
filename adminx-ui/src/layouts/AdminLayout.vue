@@ -23,8 +23,21 @@
          页面状态丢失，页面 onMounted 里的 fetchTheme 还会把未保存的主题预览覆盖回服务端值，
          表现就是「点混合布局没反应」。 -->
     <div class="layout-body">
+      <a-drawer v-if="mobile" v-model:open="menuOpen" placement="left" :width="256" :body-style="{ padding: 0 }" :closable="false" aria-label="导航菜单">
+        <SideBar
+          :menus="sidebarMenus"
+          :navTheme="userStore.navSide.menuTheme"
+          :collapsed="false"
+          :selectedKeys="selectedKeys"
+          :openKeys="openKeys"
+          :showLogo="userStore.theme.showLogo"
+          :showVersion="userStore.theme.showVersion !== false"
+          @select="handleMenuClick"
+          @update:openKeys="openKeys = $event"
+        />
+      </a-drawer>
       <SideBar
-        v-if="layout === 'side' || (layout === 'mix' && currentChildMenus.length > 0)"
+        v-else-if="layout === 'side' || (layout === 'mix' && currentChildMenus.length > 0)"
         :menus="layout === 'mix' ? currentChildMenus : sidebarMenus"
         :navTheme="userStore.navSide.menuTheme"
         :collapsed="collapsed"
@@ -39,14 +52,22 @@
       <div class="admin-main" :class="{ collapsed: layout !== 'top' && collapsed }">
         <div class="admin-header">
           <div class="header-left">
-            <a-button v-if="layout !== 'top'" type="text" @click="toggleCollapsed">
-              <MenuFoldOutlined v-if="!collapsed" />
+            <a-button v-if="layout !== 'top'" type="text" :aria-label="mobile ? '打开导航' : '折叠或展开导航'" @click="toggleCollapsed">
+              <MenuFoldOutlined v-if="!mobile && !collapsed" />
               <MenuUnfoldOutlined v-else />
             </a-button>
-            <breadcrumb-nav v-if="showBreadcrumb" />
+            <breadcrumb-nav v-if="showBreadcrumb && !mobile" />
+            <strong v-if="mobile" class="mobile-title">{{ route.meta.title }}</strong>
           </div>
           <div class="header-right">
             <a-space>
+              <MenuFinder
+                :key="userStore.user?.id"
+                :targets="targets"
+                :current-key="currentTarget?.item.key"
+                :user-id="userStore.user?.id"
+                @select="handleMenuClick"
+              />
               <a-button
                 v-if="canConfigCenter"
                 class="header-icon-btn"
@@ -71,8 +92,8 @@
                   <a-avatar :size="32">
                     <template #icon><UserOutlined /></template>
                   </a-avatar>
-                  <span style="font-size: 14px; color: #333;">{{ username }}</span>
-                  <span v-if="userRoles" style="font-size: 12px; color: #999; margin-right: 0;">({{ userRoles }})</span>
+                  <span v-if="!mobile" style="font-size: 14px; color: #333;">{{ username }}</span>
+                  <span v-if="userRoles && !mobile" style="font-size: 12px; color: #999; margin-right: 0;">({{ userRoles }})</span>
                   <DownOutlined style="font-size: 12px; color: #999;" />
                 </a-space>
                 <template #overlay>
@@ -116,6 +137,8 @@ import {
 import { flatMenusToTreeByDepth, menusToSidebarItems } from '@/utils/menuTree'
 import BreadcrumbNav from '@/components/BreadcrumbNav.vue'
 import SideBar from './SideBar.vue'
+import MenuFinder from './MenuFinder.vue'
+import { activeTarget, menuTargets } from '@/utils/menuNavigation'
 import TopNav from './TopNav.vue'
 import type { SidebarItem } from '@/types'
 import { useBusinessBridge } from '@/composables/useBusinessBridge'
@@ -129,7 +152,15 @@ const collapsed = computed({
   set: (val) => userStore.updateTheme({ collapsed: val }),
 })
 const isDark = computed(() => userStore.theme.isDark)
-const layout = computed(() => userStore.theme.layout)
+// 窄屏使用临时导航，不改桌面布局偏好，也不重建 router-view。
+const narrow = window.matchMedia('(max-width: 768px)')
+const mobile = ref(narrow.matches)
+const menuOpen = ref(false)
+const syncWidth = () => {
+  mobile.value = narrow.matches
+  menuOpen.value = false
+}
+const layout = computed(() => mobile.value ? 'side' : userStore.theme.layout)
 const showBreadcrumb = computed(() => userStore.theme.showBreadcrumb !== false)
 // 行高在「配置中心 → 主题设置 → 布局」里调，由这两个 CSS 变量下发到顶栏/页头/侧栏 Logo
 const navHeight = computed(() => userStore.theme.navHeight ?? defaultTheme.navHeight)
@@ -154,8 +185,6 @@ const canConfigCenter = computed(() => {
   return !code || userStore.hasPermission(String(code))
 })
 
-// 选中项直接由路由派生：用 ref + watch 更新会晚一帧，切菜单时旧项会先闪一下
-const selectedKeys = computed<string[]>(() => [route.path])
 const openKeys = ref<string[]>([])
 const username = computed(() => userStore.username || '未登录')
 const userRoles = computed(() => userStore.user?.role_names?.join(', ') || '')
@@ -202,25 +231,15 @@ const topLevelMenus = computed(() =>
   sidebarMenus.value.map(m => ({ ...m, children: undefined }))
 )
 
-// 菜单归属：这条菜单属于哪个一级菜单。菜单树是权威（按 parent_id 建出来的），
-// 不再按路径首段猜：父 /reports、子 /daily 这种「层级不体现在路径里」的配置下，
-// 猜路径只能得到空串，混合布局的左侧栏会整块消失。
-const topKeyOfItem = (key: string): string => {
-  for (const top of sidebarMenus.value) {
-    if (top.key === key) return top.key
-    if (top.children?.length && findSidebarItem(key, top.children)) return top.key
-  }
-  return ''
-}
-
-const clickedTopKey = ref('')
-// 混合布局：当前选中的一级菜单。点击时写一份 override（外链 / 内嵌页的跳转不改变路由，
-// 靠它立即换掉左侧子菜单）；否则按当前路由在菜单树里定位它所属的一级菜单。
+// 从可见菜单树获取真实父级，不能按路径猜。iframe 刷新和前进后退也按 URL 还原选中项。
+const targets = computed(() => menuTargets(sidebarMenus.value))
+const currentTarget = computed(() => activeTarget(targets.value, route.path, route.query.url))
+const selectedKeys = computed(() => [currentTarget.value?.item.key ?? route.path])
+// 外链打开新标签时本站路由不变，混合布局暂时保留刚点击的分组。
+const externalGroup = ref('')
 const selectedTopKey = computed(() => {
-  const keys = topLevelMenus.value.map(m => m.key)
-  if (clickedTopKey.value && keys.includes(clickedTopKey.value)) return clickedTopKey.value
-  const topKey = topKeyOfItem(route.path)
-  return keys.includes(topKey) ? topKey : ''
+  if (externalGroup.value && topLevelMenus.value.some(m => m.key === externalGroup.value)) return externalGroup.value
+  return currentTarget.value?.parents[0]?.key ?? currentTarget.value?.item.key ?? ''
 })
 const currentChildMenus = computed(() => {
   if (!selectedTopKey.value) return []
@@ -234,17 +253,6 @@ watch(
   (path) => {
     // 进入通知页时标记跳过下一次布局轮询（通知页自会拉取未读数）
     if (path === '/system/notification') skipUnreadOnce = true
-
-    // 路由变了就以路由为准：清掉点击一级菜单时写的 override（见 selectedTopKey）。
-    // 例外：外链/内嵌菜单会 push 到 /iframe，此时菜单归属仍然是刚点的那个一级菜单，
-    // 清掉它会让混合布局的左侧菜单整块消失。
-    if (path !== '/iframe') clickedTopKey.value = ''
-
-    // 自动展开父菜单
-    const parentPath = path.split('/').slice(0, 2).join('/')
-    if (parentPath !== path && !openKeys.value.includes(parentPath)) {
-      openKeys.value.push(parentPath)
-    }
   },
   { immediate: true }
 )
@@ -263,21 +271,19 @@ watch(
   { immediate: true }
 )
 
-const toggleCollapsed = () => userStore.toggleCollapsed()
+watch(() => route.fullPath, () => { externalGroup.value = '' })
+watch(currentTarget, target => {
+  if (!target) return
+  openKeys.value = [...new Set([...openKeys.value, ...target.parents.map(parent => parent.key)])]
+}, { immediate: true })
+
+const toggleCollapsed = () => {
+  if (mobile.value) menuOpen.value = true
+  else userStore.toggleCollapsed()
+}
 
 const goToConfigCenter = () => {
   router.push('/system/config?tab=theme')
-}
-
-const findSidebarItem = (key: string, items: SidebarItem[]): SidebarItem | undefined => {
-  for (const item of items) {
-    if (item.key === key) return item
-    if (item.children) {
-      const found = findSidebarItem(key, item.children)
-      if (found) return found
-    }
-  }
-  return undefined
 }
 
 // ── 外链 token 下发：postMessage 单次下发，token 不进 URL（hash 会进浏览器历史且可被页面脚本读取）──
@@ -321,11 +327,12 @@ const openExternal = (item: SidebarItem) => {
 
 const handleMenuClick = (key: string) => {
   if (!key) return
-  const item = findSidebarItem(key, sidebarMenus.value)
-  // 先记下它属于哪个一级菜单：外链/内嵌（push 到 /iframe）之后路径不再能反推归属
-  const topKey = topKeyOfItem(key)
-  if (topKey) clickedTopKey.value = topKey
-  if (item?.url) {
+  menuOpen.value = false
+  const target = targets.value.find(t => t.item.key === key)
+  if (!target) return
+  const { item, parents } = target
+  externalGroup.value = item.url && item.menu_type !== 'iframe' ? parents[0]?.key ?? key : ''
+  if (item.url) {
     openExternal(item)
     return
   }
@@ -336,22 +343,12 @@ const handleMenuClick = (key: string) => {
   })
 }
 
-// MIX 布局：点击顶级菜单 -> 跳转到第一个子菜单
+// 混合导航进入第一个可用叶子页，跳过中间目录和未发布的内部页面。
 const handleTopMenuClick = (key: string) => {
-  clickedTopKey.value = key
-  const parent = sidebarMenus.value.find(m => m.key === key)
-  const targetItem = parent?.children?.[0] ?? parent
-  if (!targetItem) return
-  if (targetItem.url) {
-    openExternal(targetItem)
-    return
-  }
-  const routeExists = router.getRoutes().some(r => r.path === targetItem.key)
-  if (routeExists) {
-    router.push(targetItem.key)
-  } else {
-    message.warning('该菜单尚未发布前端页面')
-  }
+  const target = targets.value.find(({ item, parents }) =>
+    (parents[0]?.key ?? item.key) === key && (item.url || router.resolve(item.key).name !== 'not-found'))
+  if (target) handleMenuClick(target.item.key)
+  else message.warning('该菜单尚未发布前端页面')
 }
 
 // 顶栏点击：mix 的顶栏是一级菜单（选中后跳首个二级菜单），top 的顶栏就是完整菜单树
@@ -378,11 +375,13 @@ const handleLogout = () => {
 }
 
 onMounted(() => {
+  narrow.addEventListener('change', syncWidth)
   fetchUnreadCount()
   startUnreadPolling()
 })
 
 onUnmounted(() => {
+  narrow.removeEventListener('change', syncWidth)
   stopUnreadPolling()
 })
 </script>
@@ -471,5 +470,15 @@ onUnmounted(() => {
 :deep(.ant-radio-group-solid) .ant-radio-button-wrapper {
   min-width: 100px;
   text-align: center;
+}
+@media (max-width: 768px) {
+  .admin-header { padding: 0 8px; }
+  .mobile-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-content { padding: 8px; }
+  .admin-content :deep(.page-container) { padding: 0; }
+  .admin-content :deep(.ant-card-body) { padding: 12px; }
+  .admin-content :deep(.ant-table-cell-fix-right) { position: static !important; }
+  .admin-content :deep(.ant-table-cell-fix-right::after) { display: none; }
+  .admin-content :deep(.ant-pagination) { flex-wrap: wrap; row-gap: 8px; }
 }
 </style>

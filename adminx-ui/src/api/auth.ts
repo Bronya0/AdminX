@@ -92,7 +92,7 @@ export const roleApi = {
 
 
 export const loginLogApi = {
-  getLoginLogs: (params?: { page?: number; size?: number; username?: string; ip?: string }): Promise<PaginatedResponse<LoginLog>> =>
+  getLoginLogs: (params?: { page?: number; size?: number; username?: string; ip?: string; success?: boolean }): Promise<PaginatedResponse<LoginLog>> =>
     request.get('/accounts/login-logs/', { params }),
 }
 

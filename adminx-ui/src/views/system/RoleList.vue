@@ -42,7 +42,6 @@
           />
         </SearchField>
         <template #actions>
-          <span class="list-count">共 {{ pagination.total }} 条</span>
           <a-button type="primary" @click="handleSearch">
             <SearchOutlined /> 查询
           </a-button>
@@ -57,14 +56,10 @@
     </a-card>
 
     <a-card class="table-card">
-
-      <!-- 表格 -->
+      <TableToolbar :controls="controls" />
       <a-table
-        :columns="columns"
+        v-bind="tableProps"
         :data-source="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        @change="handleTableChange"
         table-layout="fixed"
         row-key="id"
       >
@@ -181,6 +176,8 @@ import {
 import { roleApi } from '@/api/auth'
 import { menusToTreeData, filterTreeBySearch } from '@/utils/menuTree'
 import { formatDateTime } from '@/utils/format'
+import TableToolbar from '@/components/TableToolbar.vue'
+import { useListTable } from '@/composables/useListTable'
 import SearchBar from '@/components/SearchBar.vue'
 import SearchField from '@/components/SearchField.vue'
 import type { Menu, Role } from '@/types'
@@ -196,17 +193,10 @@ const columns = [
   { title: '状态', key: 'is_active', width: 90 },
   { title: '类型', key: 'is_system', width: 100, align: 'center' as const },
   { title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: 170, customRender: ({ text }: any) => formatDateTime(text) },
-  { title: '操作', key: 'action', width: 160 },
+  { title: '操作', key: 'action', width: 160, fixed: 'right' as const },
 ]
 
 // 状态
-const loading = ref(false)
-const tableData = ref<Role[]>([])
-const pagination = reactive({
-  current: 1, pageSize: 10, total: 0,
-  showSizeChanger: true,
-  showTotal: (total: number) => `共 ${total} 条`,
-})
 const searchForm = reactive({
   search: '',
   is_active: undefined as boolean | undefined,
@@ -263,23 +253,10 @@ const indexMenuIds = (items: Menu[]) => {
 }
 
 // 加载数据
-const loadData = async () => {
-  loading.value = true
-  try {
-    const res = await roleApi.getRoles({
-      page: pagination.current,
-      size: pagination.pageSize,
-      search: searchForm.search,
-      is_active: searchForm.is_active,
-      is_system: searchForm.is_system,
-      menu: searchForm.menu,
-    })
-    tableData.value = res.results
-    pagination.total = res.count
-  } finally {
-    loading.value = false
-  }
-}
+const { controls, tableProps, rows: tableData, loadData, handleSearch } = useListTable({
+  id: 'roles', columns, request: roleApi.getRoles,
+  filters: () => ({ ...searchForm }),
+})
 
 // 加载菜单树
 const loadMenus = async () => {
@@ -325,18 +302,12 @@ const selectAllMenus = () => {
 const deselectAllMenus = () => { selectedMenus.value = [] }
 
 // 搜索
-const handleSearch = () => { pagination.current = 1; loadData() }
 const resetSearch = () => {
   searchForm.search = ''
   searchForm.is_active = undefined
   searchForm.is_system = undefined
   searchForm.menu = undefined
   handleSearch()
-}
-const handleTableChange = (pag: any) => {
-  pagination.current = pag.current
-  pagination.pageSize = pag.pageSize
-  loadData()
 }
 
 // 新增
@@ -381,10 +352,6 @@ const handleDelete = async (record: Role) => {
   try {
     await roleApi.deleteRole(record.id)
     message.success('删除成功')
-    // 删掉当前页最后一行时，按原页码再查会返回空列表（表格空着却显示「共 N 条」）：页码回退一页
-    if (tableData.value.length === 1 && pagination.current > 1) {
-      pagination.current -= 1
-    }
     loadData()
   } catch { /* interceptor handles error */ }
 }
@@ -418,17 +385,16 @@ const handleModalOk = async () => {
 const handleModalCancel = () => { modalVisible.value = false; formRef.value?.resetFields() }
 
 onMounted(() => {
-  if (route.query.search) searchForm.search = route.query.search as string
+  if (typeof route.query.search === 'string') searchForm.search = route.query.search
   loadMenuOptions()
-  loadData()
+  handleSearch()
 })
 
 // 组件在同路由下复用（如从用户列表点另一个角色标签），query 变化不会重跑 onMounted，
 // 必须以 URL 为唯一事实源跟随变化，否则 URL 换了数据还是旧的
 watch(() => route.query.search, (val) => {
-  searchForm.search = (val as string) || ''
-  pagination.current = 1
-  loadData()
+  searchForm.search = typeof val === 'string' ? val : ''
+  handleSearch()
 })
 </script>
 

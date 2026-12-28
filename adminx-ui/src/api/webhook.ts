@@ -2,11 +2,8 @@ import { request } from '@/utils/request'
 import type { WebhookConfig, WebhookLog, WebhookTestResult, PaginatedResponse } from '@/types'
 
 export const webhookApi = {
-  getList: (params?: { page?: number; size?: number; search?: string }): Promise<PaginatedResponse<WebhookConfig>> =>
+  getList: (params?: { page?: number; size?: number }): Promise<PaginatedResponse<WebhookConfig>> =>
     request.get('/notification/webhooks/', { params }),
-
-  getDetail: (id: string): Promise<WebhookConfig> =>
-    request.get(`/notification/webhooks/${id}/`),
 
   create: (data: Partial<WebhookConfig>): Promise<WebhookConfig> =>
     request.post('/notification/webhooks/', data),
@@ -21,6 +18,6 @@ export const webhookApi = {
   test: (id: string): Promise<WebhookTestResult> =>
     request.post(`/notification/webhooks/${id}/test/`),
 
-  getLogs: (params?: { page?: number; size?: number; webhook?: string; status?: string }): Promise<PaginatedResponse<WebhookLog>> =>
+  getLogs: (params?: { page?: number; size?: number; webhook_id?: string }): Promise<PaginatedResponse<WebhookLog>> =>
     request.get('/notification/webhook-logs/', { params }),
 }

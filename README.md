@@ -16,7 +16,23 @@
 | 加密 | AES-256-GCM（配置加密） |
 | 调度 | gocron v2 |
 
-## 快速开始
+## 容器部署
+
+[Docker 镜像、Compose 单机部署、Kubernetes 清单与升级回滚](deploy/README.md) · [Compose 配置](compose.yaml) · [K8s 资源](deploy/k8s/)
+
+新环境在仓库根目录执行（Docker Compose v2.30+、Python 3.9+）：
+
+```bash
+python deploy/init-env.py                 # 仅首次生成 .env，管理员初始密码见 ADMINX_INIT_PASSWORD
+docker compose build api web
+docker compose run --rm init             # 仅首次；重跑会同步内置菜单
+docker compose up -d --wait               # 不默认启用调度器
+python deploy/check-web.py                # 验证 gzip、缓存、深链和数据库就绪
+```
+
+打开 **http://localhost:8080/adminx/**，使用 `admin` 登录后立即改密。已有部署请保留原密钥和数据卷，不要重新生成 `.env`。
+
+## 本地开发
 
 ```bash
 # 克隆
@@ -26,10 +42,11 @@ cd AdminX
 # ── 后端 ─────────────────────────────────────
 cd backend-go
 cp configs/config.example.yaml configs/config.yaml
-# 编辑 configs/config.yaml 填入数据库配置
+# 配置 database.dsn 和 jwt.secret（必填），或通过 DJA_DATABASE_DSN、DJA_JWT_SECRET 注入
+# 本地可按示例改用 SQLite；组件注册请另设 security.component_secret
 
 # 初始化数据
-go run ./cmd/init-data --username admin --password admin123
+go run ./cmd/init-data --username admin  # 首次创建时随机生成密码并仅在本地终端显示一次
 
 # 启动服务
 go run ./cmd/server
@@ -37,7 +54,9 @@ go run ./cmd/server
 # ── 前端 ─────────────────────────────────────
 cd ../adminx-ui
 npm install
-npm run dev   # http://localhost:5173
+npm run dev   # http://localhost:5173/adminx/
+# 可选：ADMINX_DEV_BACKEND=http://127.0.0.1:8000 npm run dev
+# Vite 开发和预览代理 /adminx/api/ 与 /adminx/ws/，均保留路径前缀。
 ```
 
 ## 项目结构

@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,6 +11,7 @@ import (
 	"adminx/pkg/response"
 
 	"adminx/internal/model"
+	"adminx/internal/repository"
 	"adminx/internal/service"
 )
 
@@ -40,26 +40,10 @@ func NewCommonHandler(
 
 // Dashboard GET /common/dashboard/stats/ — 仪表盘统计（键名对齐前端 api/dashboard.ts 的 DashboardStats）。
 func (h *CommonHandler) Dashboard(c *gin.Context) {
-	var userCount, roleCount, menuCount int64
-	var userErr, roleErr, menuErr error
-	var wg sync.WaitGroup
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		userErr = h.db.Model(&model.User{}).Where("deleted_at IS NULL").Count(&userCount).Error
-	}()
-	go func() {
-		defer wg.Done()
-		roleErr = h.db.Model(&model.Role{}).Count(&roleCount).Error
-	}()
-	go func() {
-		defer wg.Done()
-		menuErr = h.db.Model(&model.Menu{}).Where("is_active = ?", true).Count(&menuCount).Error
-	}()
-	wg.Wait()
-	if userErr != nil || roleErr != nil || menuErr != nil {
-		h.logger.ErrorContext(c.Request.Context(), "仪表盘基础统计失败",
-			"user_err", userErr, "role_err", roleErr, "menu_err", menuErr)
+	ctx := c.Request.Context()
+	totals, err := repository.CountDashboard(ctx, h.db)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "仪表盘基础统计失败", "error", err)
 		response.Fail(c, 500, "仪表盘统计失败")
 		return
 	}
@@ -71,7 +55,7 @@ func (h *CommonHandler) Dashboard(c *gin.Context) {
 		Total  int64
 	}
 	var rows []statusRow
-	if err := h.db.Model(&model.ClusterNode{}).
+	if err := h.db.WithContext(ctx).Model(&model.ClusterNode{}).
 		Select("status, count(*) AS total").Group("status").Scan(&rows).Error; err != nil {
 		h.logger.ErrorContext(c.Request.Context(), "仪表盘节点统计失败", "error", err)
 		response.Fail(c, 500, "仪表盘统计失败")
@@ -83,7 +67,7 @@ func (h *CommonHandler) Dashboard(c *gin.Context) {
 
 	// 最近登录日志（前端「最近登录」表格：username / ip / success / message / created_at）
 	var recentLogs []model.UserLoginLog
-	if err := h.db.Order("created_at DESC").Limit(10).Find(&recentLogs).Error; err != nil {
+	if err := h.db.WithContext(ctx).Order("created_at DESC, id DESC").Limit(10).Find(&recentLogs).Error; err != nil {
 		h.logger.ErrorContext(c.Request.Context(), "仪表盘登录日志查询失败", "error", err)
 		response.Fail(c, 500, "仪表盘统计失败")
 		return
@@ -93,9 +77,9 @@ func (h *CommonHandler) Dashboard(c *gin.Context) {
 	res := h.monitor.CollectResources()
 
 	response.OK(c, gin.H{
-		"user_count":        userCount,
-		"role_count":        roleCount,
-		"menu_count":        menuCount,
+		"user_count":        totals.UserCount,
+		"role_count":        totals.RoleCount,
+		"menu_count":        totals.MenuCount,
 		"cpu_usage":         res.CPU.Percent,
 		"cpu_cores":         res.CPU.Count,
 		"memory_usage":      res.Memory.Percent,

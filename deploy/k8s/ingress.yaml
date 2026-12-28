@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: adminx
+  # 示例针对 community ingress-nginx 的注解；其他控制器使用对应原生策略。
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: 'true'
+    nginx.ingress.kubernetes.io/proxy-body-size: 105m
+    nginx.ingress.kubernetes.io/proxy-request-buffering: 'off'
+    nginx.ingress.kubernetes.io/proxy-buffering: 'off'
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: '5'
+    nginx.ingress.kubernetes.io/proxy-read-timeout: '3600'
+    nginx.ingress.kubernetes.io/proxy-send-timeout: '125'
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [admin.example.com]
+      secretName: adminx-tls
+  rules:
+    - host: admin.example.com
+      http:
+        paths:
+          - path: /adminx
+            pathType: Prefix
+            backend:
+              service:
+                name: adminx-web
+                port: { number: 8080 }

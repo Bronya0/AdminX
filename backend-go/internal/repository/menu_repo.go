@@ -65,7 +65,7 @@ func (r *MenuRepo) MenusByUser(userID string) ([]model.Menu, error) {
 
 // Create 创建菜单。
 func (r *MenuRepo) Create(m *model.Menu) error {
-	return r.db.Create(m).Error
+	return createWithFlags(r.db, m, m.IsActive, &m.IsVisible)
 }
 
 // Update 更新菜单。

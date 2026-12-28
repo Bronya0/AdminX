@@ -352,6 +352,10 @@ export interface AuditLog {
   model_name: string
   action: string
   diff_summary: string
+  operator_ip: string
+  object_id: string
+  old_values: Record<string, unknown> | null
+  new_values: Record<string, unknown> | null
   created_at: string
 }
 

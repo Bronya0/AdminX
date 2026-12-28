@@ -30,7 +30,10 @@ func (r *ClusterRepo) ListNodes(offset, limit int, search, status string) ([]mod
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("name ASC").Offset(offset).Limit(limit).Find(&nodes).Error
+	if int64(offset) >= count {
+		return []model.ClusterNode{}, count, nil
+	}
+	err := q.Order("name ASC, id ASC").Offset(offset).Limit(limit).Find(&nodes).Error
 	return nodes, count, err
 }
 
@@ -60,7 +63,7 @@ func (r *ClusterRepo) CountNodesByStatus() (map[string]int64, error) {
 }
 
 func (r *ClusterRepo) CreateNode(n *model.ClusterNode) error {
-	return r.db.Create(n).Error
+	return createWithFlags(r.db, n, n.IsActive, nil)
 }
 
 func (r *ClusterRepo) UpdateNode(n *model.ClusterNode) error {
@@ -85,7 +88,10 @@ func (r *ClusterRepo) ListComponents(offset, limit int, search string) ([]model.
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("name ASC").Offset(offset).Limit(limit).Find(&items).Error
+	if int64(offset) >= count {
+		return []model.ServiceComponent{}, count, nil
+	}
+	err := q.Order("name ASC, id ASC").Offset(offset).Limit(limit).Find(&items).Error
 	return items, count, err
 }
 

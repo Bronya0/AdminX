@@ -193,7 +193,10 @@ func (s *FileService) List(offset, limit int, uploadedBy string, all bool) ([]mo
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&items).Error
+	if int64(offset) >= count {
+		return []model.FileRecord{}, count, nil
+	}
+	err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&items).Error
 	return items, count, err
 }
 

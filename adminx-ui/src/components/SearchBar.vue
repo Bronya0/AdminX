@@ -4,7 +4,7 @@
       <slot />
     </div>
 
-    <a-space v-if="$slots.actions" class="search-bar-actions" :size="8">
+    <a-space v-if="$slots.actions" class="search-bar-actions" :size="8" wrap>
       <slot name="actions" />
     </a-space>
   </div>
@@ -31,18 +31,19 @@
   gap: 12px 16px;
 }
 
-/* min-content 而不是写死像素：字段组的下限自动等于各字段最小宽度之和（含间距），
-   字段多的页面自然获得更大的下限，字段少的页面不会白白占位。 */
+/* 每个筛选项独立折行，避免多字段把整个页面撑出横向滚动条。 */
 .search-bar-fields {
   flex: 1 1 520px;
-  min-width: min-content;
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
 
 .search-bar-actions {
-  flex: none;
+  max-width: 100%;
   margin-left: auto;
+  justify-content: flex-end;
 }
 </style>

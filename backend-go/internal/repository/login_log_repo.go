@@ -35,6 +35,9 @@ func (r *LoginLogRepo) List(offset, limit int, username, ip string, success *boo
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&logs).Error
+	if int64(offset) >= count {
+		return []model.UserLoginLog{}, count, nil
+	}
+	err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&logs).Error
 	return logs, count, err
 }

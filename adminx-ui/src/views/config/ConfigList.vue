@@ -44,14 +44,10 @@
     </a-card>
 
     <a-card class="table-card">
-
-      <!-- 表格 -->
+      <TableToolbar :controls="controls" />
       <a-table
-        :columns="columns"
+        v-bind="tableProps"
         :data-source="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        @change="handleTableChange"
         row-key="id"
       >
         <template #bodyCell="{ column, record }">
@@ -195,6 +191,8 @@ import {
 import { configApi } from '@/api/config'
 import type { Config } from '@/types'
 import { downloadJsonFile, readJsonFile } from '@/utils/jsonFile'
+import TableToolbar from '@/components/TableToolbar.vue'
+import { useListTable } from '@/composables/useListTable'
 import SearchBar from '@/components/SearchBar.vue'
 import SearchField from '@/components/SearchField.vue'
 
@@ -207,19 +205,10 @@ const columns = [
   { title: '分组', dataIndex: 'group', key: 'group', width: 120 },
   { title: '描述', dataIndex: 'desc', key: 'desc', ellipsis: true },
   { title: '状态', key: 'is_active', width: 100 },
-  { title: '操作', key: 'action', width: 150, fixed: 'right' },
+  { title: '操作', key: 'action', width: 150, fixed: 'right' as const },
 ]
 
 // 状态
-const loading = ref(false)
-const tableData = ref<Config[]>([])
-const pagination = reactive({
-  current: 1,
-  pageSize: 10,
-  total: 0,
-  showSizeChanger: true,
-  showTotal: (total: number) => `共 ${total} 条`,
-})
 const searchForm = reactive({
   search: '',
   group: '',
@@ -331,40 +320,16 @@ const getTypeText = (type: string) => {
 }
 
 // 加载数据
-const loadData = async () => {
-  loading.value = true
-  try {
-    const res = await configApi.getConfigs({
-      page: pagination.current,
-      size: pagination.pageSize,
-      search: searchForm.search,
-      group: searchForm.group,
-    })
-    tableData.value = res.results
-    pagination.total = res.count
-  } finally {
-    loading.value = false
-  }
-}
-
-// 搜索
-const handleSearch = () => {
-  pagination.current = 1
-  loadData()
-}
+const { controls, tableProps, rows: tableData, loadData, handleSearch } = useListTable({
+  id: 'config', columns, request: configApi.getConfigs,
+  filters: () => ({ ...searchForm }),
+})
 
 // 重置搜索
 const resetSearch = () => {
   searchForm.search = ''
   searchForm.group = ''
   handleSearch()
-}
-
-// 表格变化
-const handleTableChange = (pag: any) => {
-  pagination.current = pag.current
-  pagination.pageSize = pag.pageSize
-  loadData()
 }
 
 // 新增
@@ -407,10 +372,6 @@ const handleDelete = async (record: Config) => {
   try {
     await configApi.deleteConfig(record.id)
     message.success('删除成功')
-    // 删掉当前页最后一行时，按原页码再查会返回空列表（表格空着却显示「共 N 条」）：页码回退一页
-    if (tableData.value.length === 1 && pagination.current > 1) {
-      pagination.current -= 1
-    }
     loadData()
   } catch { /* interceptor handles error */ }
 }

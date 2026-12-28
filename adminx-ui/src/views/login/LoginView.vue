@@ -18,6 +18,8 @@
             v-model:value="formState.username"
             size="large"
             placeholder="用户名"
+            aria-label="用户名"
+            autocomplete="username"
             :prefix="h(UserOutlined)"
           />
         </a-form-item>
@@ -27,6 +29,8 @@
             v-model:value="formState.password"
             size="large"
             placeholder="密码"
+            aria-label="密码"
+            autocomplete="current-password"
             :prefix="h(LockOutlined)"
           />
         </a-form-item>
@@ -37,17 +41,18 @@
             v-model:value="formState.captchaText"
             size="large"
             placeholder="验证码"
+            aria-label="验证码"
+            :readonly="!captchaImage"
+            autocomplete="off"
             :prefix="h(SafetyOutlined)"
           >
             <template #suffix>
-              <img
-                v-if="captchaImage"
-                class="captcha-img"
-                :src="captchaImage"
-                alt="验证码"
-                title="看不清？点击刷新"
-                @click="fetchCaptcha"
-              />
+              <button type="button" class="captcha-refresh" :disabled="captchaBusy || loading"
+                :aria-label="captchaImage ? '刷新验证码' : '重新加载验证码'" @click="fetchCaptcha">
+                <img v-if="captchaImage" class="captcha-img" :src="captchaImage" alt="验证码"
+                  title="看不清？点击刷新" @error="clearCaptcha" />
+                <span v-else aria-live="polite">{{ captchaBusy ? '加载中…' : '加载失败，重试' }}</span>
+              </button>
             </template>
           </a-input>
         </a-form-item>
@@ -62,6 +67,7 @@
             size="large"
             block
             :loading="loading"
+            :disabled="!ready"
             html-type="submit"
           >
             登录
@@ -70,7 +76,7 @@
       </a-form>
 
       <div class="login-footer">
-        <a-checkbox v-model:checked="rememberMe">记住我</a-checkbox>
+        <a-checkbox v-model:checked="rememberMe">记住用户名</a-checkbox>
         <a @click="forgotPassword">忘记密码？</a>
       </div>
     </div>
@@ -99,6 +105,9 @@ const REMEMBER_KEY = 'adminx_remember_username'
 const captchaEnabled = ref(false)
 const captchaImage = ref('')
 const captchaId = ref('')
+const captchaBusy = ref(false)
+const siteLoaded = ref(false)
+const ready = computed(() => siteLoaded.value && (!captchaEnabled.value || (!captchaBusy.value && !!captchaId.value)))
 const formRef = ref()
 const siteName = ref('AdminX')
 const siteDesc = ref('企业级 Admin 框架')
@@ -119,42 +128,38 @@ const rules = computed(() => ({
   captchaText: [{ required: captchaEnabled.value, message: '请输入验证码', trigger: 'blur' }],
 }))
 
-// 获取验证码（返回是否成功：加载失败时登录页要给出明确提示，
-// 否则用户只看到一个空的验证码输入框）
-// 连点守卫：验证码接口会被反复触发（点图片刷新、登录失败后自动重取），复用在途请求，
-// 否则先发的慢回包会用旧 captchaId 覆盖新图 → 用户照着新图输入必然报“验证码错误”
-let captchaPending: Promise<boolean> | null = null
-const fetchCaptcha = (): Promise<boolean> => {
-  if (captchaPending) return captchaPending
-  captchaPending = (async (): Promise<boolean> => {
-    try {
-      const res = await captchaApi.getCaptcha()
-      // 后端未返回图片（版本不匹配等）按失败处理：不校验的话页面只会空白，
-      // 看不出是接口出错还是渲染问题
-      if (!res.image) {
-        console.error('验证码接口未返回图片（后端版本可能不匹配）', res)
-        return false
-      }
-      captchaId.value = res.captchaId
-      captchaImage.value = res.image
-      return true
-    } catch (e) {
-      console.error('获取验证码失败', e)
-      return false
-    }
-  })().finally(() => { captchaPending = null })
-  return captchaPending
+function clearCaptcha() {
+  captchaId.value = ''
+  captchaImage.value = ''
+  formState.captchaText = ''
+}
+
+// 首次加载、手动换图和失败后的重试共用同一入口；旧图和输入必须一起失效。
+async function fetchCaptcha() {
+  if (captchaBusy.value) return
+  captchaBusy.value = true
+  clearCaptcha()
+  try {
+    const res = await captchaApi.getCaptcha()
+    if (!res.image || !res.captchaId) return
+    captchaId.value = res.captchaId
+    captchaImage.value = res.image
+  } catch {
+    // 失败后保留可操作的重试按钮，无需重新输入账号和密码。
+  } finally {
+    captchaBusy.value = false
+  }
 }
 
 // 提交登录
 const handleSubmit = async () => {
   // 在输入框按回车走原生 form submit，绕过按钮的 loading 禁用；第二次提交会复用
   // 已被消费的一次性验证码，必然失败并闪一次“验证码错误”。必须在置 loading 之前拦住。
-  if (loading.value) return
+  if (loading.value || !ready.value) return
   loading.value = true
   loginError.value = ''
   try {
-    const result = await userStore.login(
+    await userStore.login(
       formState.username,
       formState.password,
       captchaEnabled.value ? captchaId.value : undefined,
@@ -178,10 +183,7 @@ const handleSubmit = async () => {
         : '登录失败，请检查网络后重试'
     // 验证码一次性消费：失败后必须换一张，同时清空输入框里上一张的字符。
     // 只换图不清空的话，用户接着点登录提交的还是旧字符，必然再报一次验证码错误。
-    if (captchaEnabled.value) {
-      formState.captchaText = ''
-      fetchCaptcha()
-    }
+    if (captchaEnabled.value) fetchCaptcha()
   } finally {
     loading.value = false
   }
@@ -205,14 +207,6 @@ const bgStyle = computed(() => {
 
 // 挂载时读站点信息里的验证码开关（公共端点返回，后端默认开启）。
 // 读不到时按“需要”处理：登录页宁可多显示一次验证码，也不能漏掉这层防爆破校验。
-const applyCaptchaRequired = async (required: boolean) => {
-  captchaEnabled.value = required
-  if (!required) return
-  if (!(await fetchCaptcha())) {
-    message.error('验证码加载失败，请检查后端服务与 Redis 配置')
-  }
-}
-
 onMounted(async () => {
   // 清除残留的旧 token
   userStore.clearToken()
@@ -236,7 +230,9 @@ onMounted(async () => {
   } catch (e) {
     // 使用默认值（含验证码默认开启）
   }
-  await applyCaptchaRequired(captchaRequired)
+  captchaEnabled.value = captchaRequired
+  siteLoaded.value = true
+  if (captchaRequired) await fetchCaptcha()
 })
 </script>
 
@@ -273,6 +269,15 @@ onMounted(async () => {
   font-size: 14px;
 }
 
+.captcha-refresh {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ant-color-primary);
+  font-size: 14px;
+  cursor: pointer;
+}
+.captcha-refresh:disabled { cursor: wait; }
 .captcha-img {
   width: 120px;
   height: 40px;

@@ -29,30 +29,43 @@ type PaginatedData struct {
 	Results  interface{}  `json:"results"`
 }
 
+// Code 返回本次业务结果；文件下载等非 JSON 响应沿用传输状态。
+func Code(c *gin.Context) int {
+	if status := c.GetInt("response_code"); status != 0 {
+		return status
+	}
+	return c.Writer.Status()
+}
+
+func write(c *gin.Context, body Body) {
+	c.Set("response_code", body.Code)
+	c.JSON(200, body)
+}
+
 // OK 返回成功响应: {code:200, msg:"success", data:...}
 func OK(c *gin.Context, data interface{}) {
-	c.JSON(200, Body{Code: 200, Msg: "success", Data: data})
+	write(c, Body{Code: 200, Msg: "success", Data: data})
 }
 
 // Created 返回创建成功响应: {code:201, msg:"success", data:...}
 func Created(c *gin.Context, data interface{}) {
-	c.JSON(200, Body{Code: 201, Msg: "success", Data: data})
+	write(c, Body{Code: 201, Msg: "success", Data: data})
 }
 
 // NoContent 返回无内容响应: {code:204, msg:"success", data:null}
 func NoContent(c *gin.Context) {
-	c.JSON(200, Body{Code: 204, Msg: "success", Data: nil})
+	write(c, Body{Code: 204, Msg: "success", Data: nil})
 }
 
 // Fail 返回失败响应: {code:code, msg:msg, data:null}
 // HTTP 状态码恒为 200。
 func Fail(c *gin.Context, code int, msg string) {
-	c.JSON(200, Body{Code: code, Msg: msg, Data: nil})
+	write(c, Body{Code: code, Msg: msg, Data: nil})
 }
 
 // FailWithData 返回失败响应但携带 data（用于字段级校验错误等）。
 func FailWithData(c *gin.Context, code int, msg string, data interface{}) {
-	c.JSON(200, Body{Code: code, Msg: msg, Data: data})
+	write(c, Body{Code: code, Msg: msg, Data: data})
 }
 
 // Paginated 返回分页列表响应。

@@ -27,7 +27,11 @@ func (h *NotificationHandler) List(c *gin.Context) {
 	p := pagination.Parse(c)
 	userID, _ := c.Get("user_id")
 	uid, _ := userID.(string)
-	unreadOnly := c.Query("unread") == "true"
+	unread, ok := boolFilter(c, "unread")
+	if !ok {
+		return
+	}
+	unreadOnly := unread != nil && *unread
 
 	items, count, err := h.svc.ListByUser(p.Offset(), p.Size, uid, unreadOnly)
 	if err != nil {

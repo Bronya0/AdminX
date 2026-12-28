@@ -8,12 +8,17 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 
 	"adminx/internal/captcha"
 	"adminx/internal/config"
@@ -62,6 +67,16 @@ func main() {
 		defer func() { _ = redisclient.Close(rdb) }()
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r, stop := buildApp(ctx, cfg, db, rdb, log, *enableScheduler)
+	defer stop()
+	serve(cfg, log, r, cancel)
+}
+
+// buildApp 只接收显式依赖。HTTP 回归测试使用同一条装配路径，不读取本机配置或启动调度器。
+func buildApp(ctx context.Context, cfg *config.Config, db *gorm.DB, rdb *redis.Client, log *slog.Logger, enableScheduler bool) (*gin.Engine, func()) {
+	var err error
 	// 5. AES-GCM（配置中心加密用，密钥未配置时为 nil）
 	var aesGCM *crypto.AESGCM
 	if cfg.Security.AESKey != "" {
@@ -148,13 +163,12 @@ func main() {
 
 	// 10. WebSocket Hub
 	hub := websocket.NewHub(rdb, log)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	go hub.Run(ctx)
 	wsH := handler.NewWSHandler(hub, jwtMgr, db, cfg.Security.WSAllowedOrigins, log)
 
 	// 11. 调度器（可选，--scheduler 启用）
-	if *enableScheduler || cfg.Scheduler.Enabled {
+	stop := func() {}
+	if enableScheduler || cfg.Scheduler.Enabled {
 		schedMgr, err := scheduler.New(jobSvc, jobRepo, rdb, cfg.Scheduler.LockTTLSec, log)
 		if err != nil {
 			log.Error("调度器初始化失败", "error", err)
@@ -164,11 +178,11 @@ func main() {
 			}
 			schedMgrPtr.Store(schedMgr)
 			// 关闭错误不能丢：任务收尾超时 / 在跑任务未取消都是需要看见的运维信号
-			defer func() {
+			stop = func() {
 				if err := schedMgr.Stop(); err != nil {
 					log.Warn("调度器停止时存在未正常收尾的任务", "error", err)
 				}
-			}()
+			}
 			log.Info("调度器已启用（内置模式）")
 		}
 	}
@@ -191,6 +205,10 @@ func main() {
 		},
 	})
 
+	return r, stop
+}
+
+func serve(cfg *config.Config, log *slog.Logger, r http.Handler, cancel context.CancelFunc) {
 	// 13. HTTP 服务
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 	srv := &http.Server{

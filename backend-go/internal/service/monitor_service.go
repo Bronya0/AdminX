@@ -35,6 +35,9 @@ type MonitorService struct {
 
 	// 上次累计磁盘 IO 计数：gopsutil 给的是累计值，读写速率需要相邻两次的差。
 	mu         sync.Mutex
+	sampling   bool
+	nextSample time.Time
+	nextPurge  time.Time
 	lastIOAt   time.Time
 	lastReadB  uint64
 	lastWriteB uint64
@@ -218,8 +221,18 @@ func (s *MonitorService) History(rangeStr, intervalStr string) (*History, error)
 	if s.repo == nil {
 		return &History{Range: rangeStr, Interval: interval, From: from.Unix(), To: now.Unix(), Points: []HistoryPoint{}}, nil
 	}
-	// 历史查询频率低，顺手清理窗口外的过期采样
-	_ = s.repo.DeleteBefore(now.Add(-sampleRetention))
+	// 不让每次刷新趋势图都争用 SQLite 写锁。读取仍严格使用请求的时间范围。
+	s.mu.Lock()
+	purge := !now.Before(s.nextPurge)
+	if purge {
+		s.nextPurge = now.Add(time.Hour)
+	}
+	s.mu.Unlock()
+	if purge {
+		if err := s.repo.DeleteBefore(now.Add(-sampleRetention)); err != nil && s.log != nil {
+			s.log.Warn("清理历史采样失败", "error", err)
+		}
+	}
 
 	samples, err := s.repo.ListBetween(from, now)
 	if err != nil {
@@ -287,13 +300,27 @@ func (s *MonitorService) recordSample(res *Resources) error {
 	now := time.Now()
 
 	s.mu.Lock()
+	if s.sampling || now.Before(s.nextSample) {
+		s.mu.Unlock()
+		return nil
+	}
+	s.sampling = true
 	lastIOAt := s.lastIOAt
 	lastReadB := s.lastReadB
 	lastWriteB := s.lastWriteB
 	s.mu.Unlock()
 
+	// 同进程只有一个请求访问采样表。其他实例写入的样本仍以数据库为准。
+	defer func() {
+		s.mu.Lock()
+		s.sampling = false
+		s.mu.Unlock()
+	}()
 	last, err := s.repo.Latest()
 	if err == nil && last != nil && now.Sub(last.CreatedAt) < sampleInterval {
+		s.mu.Lock()
+		s.nextSample = last.CreatedAt.Add(sampleInterval)
+		s.mu.Unlock()
 		return nil
 	}
 	if err != nil && err != gorm.ErrRecordNotFound {
@@ -309,19 +336,23 @@ func (s *MonitorService) recordSample(res *Resources) error {
 			writeMBps = counterRateMBps(lastWriteB, res.DiskIO.WriteBytes, elapsed)
 		}
 	}
-	s.mu.Lock()
-	s.lastIOAt = now
-	s.lastReadB = res.DiskIO.ReadBytes
-	s.lastWriteB = res.DiskIO.WriteBytes
-	s.mu.Unlock()
-
-	return s.repo.Create(&model.MonitorSample{
+	sample := &model.MonitorSample{
 		CPUPercent:    res.CPU.Percent,
 		MemoryPercent: res.Memory.Percent,
 		DiskPercent:   diskUsagePercent(res.Disk),
 		DiskReadMBps:  readMBps,
 		DiskWriteMBps: writeMBps,
-	})
+	}
+	if err := s.repo.Create(sample); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.nextSample = sample.CreatedAt.Add(sampleInterval)
+	s.lastIOAt = now
+	s.lastReadB = res.DiskIO.ReadBytes
+	s.lastWriteB = res.DiskIO.WriteBytes
+	s.mu.Unlock()
+	return nil
 }
 
 // parseHistoryRange range 参数 → 时间窗。

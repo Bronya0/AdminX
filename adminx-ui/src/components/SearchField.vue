@@ -15,8 +15,9 @@ defineProps<{
 
 <style scoped>
 .search-field {
-  flex: 1 1 0;
-  min-width: 90px;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -34,5 +35,6 @@ defineProps<{
 .search-field :deep(.ant-picker),
 .search-field :deep(.ant-select) {
   width: 100%;
+  min-width: 0;
 }
 </style>

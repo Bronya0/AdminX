@@ -24,6 +24,8 @@ func RequestID() gin.HandlerFunc {
 		}
 		c.Set("request_id", rid)
 		c.Header("X-Request-ID", rid)
+		// 即使直连 Go（没有 Nginx），登录、列表和文件也不留在共享缓存中。
+		c.Header("Cache-Control", "no-store")
 		c.Next()
 	}
 }
@@ -40,12 +42,16 @@ func RequestLog() gin.HandlerFunc {
 
 		cost := time.Since(start).Milliseconds()
 		status := c.Writer.Status()
+		code := response.Code(c)
 		rid := c.GetString("request_id")
 
 		attrs := []any{
 			"method", method,
 			"path", path,
 			"status", status,
+			"code", code,
+			"route", c.FullPath(),
+			"bytes", c.Writer.Size(),
 			"cost_ms", cost,
 			"ip", c.ClientIP(),
 			"request_id", rid,
@@ -56,9 +62,9 @@ func RequestLog() gin.HandlerFunc {
 			attrs = append(attrs, "user", username)
 		}
 
-		if status >= 500 {
+		if code >= 500 {
 			logger.Error("request completed", attrs...)
-		} else if status >= 400 {
+		} else if code >= 400 {
 			logger.Warn("request completed", attrs...)
 		} else {
 			logger.Info("request completed", attrs...)

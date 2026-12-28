@@ -2,7 +2,6 @@ package handler
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -27,16 +26,9 @@ func (h *AuditHandler) List(c *gin.Context) {
 	action := c.Query("action")
 	model_ := c.Query("model")
 
-	var start, end *time.Time
-	if v := c.Query("start"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			start = &t
-		}
-	}
-	if v := c.Query("end"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			end = &t
-		}
+	start, end, ok := timeRange(c, "start", "end")
+	if !ok {
+		return
 	}
 
 	logs, count, err := h.svc.List(p.Offset(), p.Size, action, model_, start, end)

@@ -1,0 +1,36 @@
+# 由后端镜像加载；敏感值只通过运行时 DJA_* 注入。
+server:
+  host: 0.0.0.0
+  mode: release
+  base_path: /adminx
+  port: 8000
+  timeout_sec: 120
+database:
+  driver: postgres
+  dsn: ''
+  max_open_conns: 20
+  max_idle_conns: 5
+  conn_max_lifetime: 1h
+  log_level: error
+redis:
+  url: ''
+jwt:
+  secret: ''
+  access_expire: 30m
+  refresh_expire: 168h
+  issuer: adminx
+logging:
+  level: info
+  format: json
+  dir: ''
+security:
+  # Viper Unmarshal 需要显式注册这些字段才能接收 DJA_SECURITY_*。
+  aes_key: ''
+  component_secret: ''
+  trust_proxy_headers: false
+  cors_allowed_origins: ['http://localhost:8080']
+  ws_allowed_origins: ['http://localhost:8080']
+scheduler:
+  # 独立调度实例通过 --scheduler 启动，不要给所有 API 副本开启。
+  enabled: false
+  lock_ttl_sec: 30

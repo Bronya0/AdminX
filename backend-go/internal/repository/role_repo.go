@@ -66,7 +66,10 @@ func (r *RoleRepo) List(offset, limit int, f RoleListFilter) ([]model.Role, int6
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Preload("Menus").Order("roles.created_at DESC").Offset(offset).Limit(limit).Find(&roles).Error
+	if int64(offset) >= count {
+		return []model.Role{}, count, nil
+	}
+	err := q.Preload("Menus").Order("roles.created_at DESC, roles.id DESC").Offset(offset).Limit(limit).Find(&roles).Error
 	return roles, count, err
 }
 
@@ -77,7 +80,7 @@ func (r *RoleRepo) All() ([]model.Role, error) {
 }
 
 func (r *RoleRepo) Create(role *model.Role) error {
-	return r.db.Create(role).Error
+	return createWithFlags(r.db, role, role.IsActive, nil)
 }
 
 func (r *RoleRepo) Update(role *model.Role) error {

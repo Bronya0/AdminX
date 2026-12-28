@@ -6,6 +6,10 @@ FastAPI + 原生 JavaScript，独立运行、独立部署。AdminX 负责登录�
 
 先启动 AdminX 后端（默认 8000）和前端（默认 5173），在平台登录。
 
+[环境变量模板](.env.example) 只用于本服务，**不使用根目录 Compose 的 `.env`**。`config.py` 从进程环境读取，不自动加载文件。可按下方示例逐项 `export`，也可以复制模板为本目录 `.env`，填好后由进程管理器注入。不要把服务端凭据放进静态页面。
+
+使用 Compose 主站、业务服务在宿主机运行时，设置 `PLATFORM_URL=http://localhost:8080`、`PLATFORM_FRONTEND_URL=http://localhost:8080/adminx/`，并把 `PLATFORM_FRONTEND_ORIGINS` 和 `CORS_ORIGINS` 均改为 `http://localhost:8080`。`SERVICE_URL` 仍是浏览器访问业务页面的地址。使用 HTTPS 网关时，将这些地址改成实际的 HTTPS 域名。
+
 ```bash
 cd business-service
 python -m venv .venv

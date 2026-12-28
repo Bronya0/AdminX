@@ -31,7 +31,10 @@ func (r *JobRepo) List(offset, limit int, search string) ([]model.ScheduleJob, i
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&jobs).Error
+	if int64(offset) >= count {
+		return []model.ScheduleJob{}, count, nil
+	}
+	err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&jobs).Error
 	return jobs, count, err
 }
 
@@ -43,7 +46,7 @@ func (r *JobRepo) ActiveJobs() ([]model.ScheduleJob, error) {
 }
 
 func (r *JobRepo) Create(j *model.ScheduleJob) error {
-	return r.db.Create(j).Error
+	return createWithFlags(r.db, j, j.IsActive, nil)
 }
 
 func (r *JobRepo) Update(j *model.ScheduleJob) error {
@@ -91,7 +94,10 @@ func (r *JobRepo) ListLogs(offset, limit int, jobID, status string) ([]model.Job
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("started_at DESC").Offset(offset).Limit(limit).Find(&logs).Error
+	if int64(offset) >= count {
+		return []model.JobLog{}, count, nil
+	}
+	err := q.Order("started_at DESC, id DESC").Offset(offset).Limit(limit).Find(&logs).Error
 	return logs, count, err
 }
 

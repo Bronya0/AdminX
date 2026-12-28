@@ -240,11 +240,12 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 
 // LoginLogs GET /accounts/login-logs/ — 登录日志列表。
 func (h *AuthHandler) LoginLogs(c *gin.Context) {
-	// 委托给 userSvc 或直接查；这里复用 authSvc 的 logRepo
-	// 为简洁，直接用 pagination 解析后调用 userSvc.ListLoginLogs
+	success, ok := boolFilter(c, "success")
+	if !ok {
+		return
+	}
 	p := pagination.Parse(c)
-	// 简化: 通过 userSvc 暴露登录日志查询（实际委托 logRepo）
-	logs, count, err := h.authSvc.ListLoginLogs(p.Offset(), p.Size, c.Query("username"), c.Query("ip"), nil)
+	logs, count, err := h.authSvc.ListLoginLogs(p.Offset(), p.Size, c.Query("username"), c.Query("ip"), success)
 	if err != nil {
 		response.Error(c, h.logger, err)
 		return

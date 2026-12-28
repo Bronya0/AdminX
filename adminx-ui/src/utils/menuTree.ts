@@ -144,7 +144,7 @@ export function menusToSidebarItems(
   const result: SidebarItem[] = []
 
   for (const menu of menus) {
-    if (!menu.is_visible || !menu.is_active) {
+    if (!menu.is_visible || !menu.is_active || menu.menu_type === 'button') {
       continue
     }
     if (menu.permission_code && !hasPermission(menu.permission_code)) {
@@ -154,6 +154,9 @@ export function menusToSidebarItems(
     let children: SidebarItem[] | undefined
     if (menu.children && menu.children.length > 0) {
       children = menusToSidebarItems(menu.children, hasPermission)
+      // 子页面全部被过滤时不把纯目录降为可点击页面；按钮不算子页面。
+      if (!children.length && !menu.component && menu.menu_type === 'menu'
+        && menu.children.some(child => child.menu_type !== 'button')) continue
     }
 
     // 管理员在数据库配置的图标优先，未配置时用默认映射，最后兜底

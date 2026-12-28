@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"adminx/pkg/crypto"
 	apperr "adminx/pkg/errors"
@@ -81,12 +82,30 @@ func (s *PolicyService) UpdatePolicy(in PolicyUpdateInput) (*model.PasswordPolic
 	if len(updates) == 0 {
 		return s.GetPolicy()
 	}
-	if err := s.db.Model(&model.PasswordPolicy{}).Where("id = 1").Updates(updates).Error; err != nil {
-		return nil, apperr.ErrInternal
-	}
 	var p model.PasswordPolicy
-	if err := s.db.First(&p, 1).Error; err != nil {
-		return nil, apperr.ErrNotFound
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// 老库直接按列更新。首次保存时两个请求都可能没找到行，先补齐默认值再各自更新，
+		// 避免覆盖对方修改的字段，也避免 GORM 在插入时丢掉显式的 false/0。
+		update := func() *gorm.DB {
+			return tx.Model(&model.PasswordPolicy{}).Where("id = 1").Updates(updates)
+		}
+		result := update()
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			defaults := model.DefaultPasswordPolicy()
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&defaults).Error; err != nil {
+				return err
+			}
+			if err := update().Error; err != nil {
+				return err
+			}
+		}
+		return tx.First(&p, 1).Error
+	})
+	if err != nil {
+		return nil, apperr.Wrap(500, "保存密码策略失败", err)
 	}
 	return &p, nil
 }

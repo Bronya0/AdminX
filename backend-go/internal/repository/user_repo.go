@@ -115,14 +115,17 @@ func (r *UserRepo) List(offset, limit int, f UserListFilter) ([]model.User, int6
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Preload("Roles").Order("date_joined DESC").
+	if int64(offset) >= count {
+		return []model.User{}, count, nil
+	}
+	err := q.Preload("Roles").Order("date_joined DESC, users.id DESC").
 		Offset(offset).Limit(limit).Find(&users).Error
 	return users, count, err
 }
 
 // Create 创建用户。
 func (r *UserRepo) Create(u *model.User) error {
-	return r.db.Create(u).Error
+	return createWithFlags(r.db, u, u.IsActive, nil)
 }
 
 // Update 更新用户（全字段）。

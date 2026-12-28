@@ -2,7 +2,6 @@ package handler
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -32,29 +31,16 @@ func (h *UserHandler) List(c *gin.Context) {
 		Search: c.Query("search"),
 		Role:   c.Query("role"),
 	}
-	if v := c.Query("is_active"); v == "true" {
-		t := true
-		filter.IsActive = &t
-	} else if v == "false" {
-		fv := false
-		filter.IsActive = &fv
+	var ok bool
+	if filter.IsActive, ok = boolFilter(c, "is_active"); !ok {
+		return
 	}
-	if v := c.Query("online"); v == "true" {
-		t := true
-		filter.Online = &t
-	} else if v == "false" {
-		fv := false
-		filter.Online = &fv
+	if filter.Online, ok = boolFilter(c, "online"); !ok {
+		return
 	}
-	if v := c.Query("last_login_after"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			filter.LastLoginAfter = &t
-		}
-	}
-	if v := c.Query("last_login_before"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			filter.LastLoginBefore = &t
-		}
+	filter.LastLoginAfter, filter.LastLoginBefore, ok = timeRange(c, "last_login_after", "last_login_before")
+	if !ok {
+		return
 	}
 
 	users, count, err := h.svc.List(p.Offset(), p.Size, filter)

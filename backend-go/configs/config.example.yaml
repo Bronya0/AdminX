@@ -3,7 +3,7 @@
 # 环境变量可覆盖任意字段，前缀 DJA_，下划线分隔，如 DJA_JWT_SECRET。
 
 server:
-  host: "0.0.0.0"
+  host: "127.0.0.1"                  # 本机开发；容器用 deploy/config.yaml 监听 0.0.0.0
   port: 8000
   base_path: "/adminx"                  # URL 基础路径（须与前端 vite.config.ts 的 base 及反向代理一致）
   mode: "debug"                         # debug / release / test
@@ -11,8 +11,9 @@ server:
 
 database:
   driver: "postgres"                     # postgres（默认/生产）/ sqlite（本地开发，无需安装 PG）
-  # 示例值（弱口令 + sslmode=disable）会被启动校验拒绝，必须改为你自己的 DSN
-  dsn: "postgres://postgres:<your-password>@localhost:5432/adminx?sslmode=disable"
+  # 必填：建议通过 DJA_DATABASE_DSN 注入。仅本机开发时可用 sslmode=disable。
+  # 格式：postgres://adminx:URL编码后的密码@127.0.0.1:5432/adminx?sslmode=disable
+  dsn: ""
   # 本地用 SQLite 时改成（dsn 为数据库文件路径，相对 backend-go/ 工作目录；
   # 建表走 internal/database/sqlite.go 的显式 DDL，连接池固定为 1）：
   #   driver: "sqlite"
@@ -27,7 +28,7 @@ redis:
 
 jwt:
   # 空值/默认值/示例值会拒绝启动（任何模式）
-  secret: "dev-only-change-me-9f8e7d6c5b4a3210"
+  secret: ""                           # DJA_JWT_SECRET；可用 openssl rand -hex 48 生成
   access_expire: "30m"
   refresh_expire: "168h"
   issuer: "adminx"
@@ -43,7 +44,7 @@ security:
   # 用于配置中心 is_encrypted=true 的字段加密
   # 留空则加密功能不可用（不报错，创建加密配置时返回 500）
   aes_key: ""
-  cors_allowed_origins:             # CORS 允许来源
+  cors_allowed_origins: &dev_origins  # 逗号分隔环境变量也可覆盖；不含路径和末尾斜杠
     # 必须覆盖前端**实际**访问地址：浏览器对 POST/PUT/PATCH/DELETE 一律携带 Origin，
     # 即使同源（dev 经 vite 代理、生产经反向代理）也会带；来源不在白名单时
     # gin-contrib/cors 直接返回空体 403，前端只能显示“没有权限执行此操作”，掩盖真实错误。
@@ -51,12 +52,18 @@ security:
     - "http://localhost:5173"        # vite dev（默认端口）
     - "http://localhost:5174"        # vite dev 顺延端口
     - "http://localhost:5175"        # vite dev 顺延端口
+    - "http://localhost:4173"        # vite preview
+    - "http://127.0.0.1:5173"
+    - "http://127.0.0.1:5174"
+    - "http://127.0.0.1:5175"
+    - "http://127.0.0.1:4173"
     - "http://localhost:8080"
-  trust_proxy_headers: false         # 生产反向代理后设 true
+    - "http://127.0.0.1:8080"
+  trust_proxy_headers: false         # 仅可信代理清洗转发头且禁止客户端直连时启用
   component_secret: ""               # 业务组件共享密钥（请求头 X-Component-Token）；空 = /cluster/components/* 无鉴权（仅限本地演示），生产必配
   # 登录验证码开关不在此配置：存配置中心 site.login_captcha_required，默认开启，
   # 可在「系统设置 → 登录页」随时开关，登录时实时生效（两个来源会互相矛盾）
-  ws_allowed_origins: []             # WebSocket 额外允许的 Origin；空 = 仅同源
+  ws_allowed_origins: *dev_origins   # Vite WS 代理保留浏览器实际 Origin
 
 scheduler:
   enabled: false                     # 是否默认启用内置调度器（也可用 --scheduler 标志）

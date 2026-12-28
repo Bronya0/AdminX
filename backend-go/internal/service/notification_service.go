@@ -136,14 +136,18 @@ func (s *NotificationService) ListWebhooks(offset, limit int) ([]model.WebhookCo
 
 // WebhookInput webhook 创建/更新入参（白名单字段，杜绝 map 直通 Updates 的任意列写入）。
 type WebhookInput struct {
-	Name     string `json:"name" binding:"required"`
-	URL      string `json:"url" binding:"required"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
 	Secret   string `json:"secret"`
 	Events   string `json:"events"`
 	IsActive *bool  `json:"is_active"`
 }
 
 func (s *NotificationService) CreateWebhook(in WebhookInput) (*model.WebhookConfigDTO, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return nil, apperr.New(400, "请填写 Webhook 名称")
+	}
 	if !validWebhookURL(in.URL) {
 		return nil, apperr.New(400, "webhook URL 非法")
 	}
@@ -175,7 +179,10 @@ func (s *NotificationService) UpdateWebhook(id string, in WebhookInput) (*model.
 	}
 	updates := map[string]interface{}{}
 	if in.Name != "" {
-		updates["name"] = in.Name
+		if strings.TrimSpace(in.Name) == "" {
+			return nil, apperr.New(400, "请填写 Webhook 名称")
+		}
+		updates["name"] = strings.TrimSpace(in.Name)
 	}
 	if in.URL != "" {
 		updates["url"] = in.URL

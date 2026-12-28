@@ -61,7 +61,7 @@ func (h *WSHandler) authorize(claims *jwt.Claims) bool {
 		return true // 未注入 DB（无库模式）时维持原行为
 	}
 	var user model.User
-	if err := h.db.First(&user, "id = ? AND deleted_at IS NULL", claims.UserID).Error; err != nil {
+	if err := h.db.Select("is_active", "last_logout").First(&user, "id = ?", claims.UserID).Error; err != nil {
 		return false
 	}
 	if !user.IsActive {

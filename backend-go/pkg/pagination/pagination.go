@@ -6,7 +6,6 @@ package pagination
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -71,8 +70,8 @@ func Paginate(p Params) func(db *gorm.DB) *gorm.DB {
 // NextURL 构造下一页的完整 URL。
 // 无下一页返回空字符串。
 func NextURL(c *gin.Context, page, size int, count int64) string {
-	totalPages := int(math.Ceil(float64(count) / float64(size)))
-	if page >= totalPages {
+	// 超过 MaxPage 会被 Parse 截回同一页，不能给客户端生成循环链接。
+	if page >= MaxPage || size <= 0 || int64(page)*int64(size) >= count {
 		return ""
 	}
 	return buildPageURL(c, page+1, size)
@@ -88,7 +87,7 @@ func PreviousURL(c *gin.Context, page, size int) string {
 
 func buildPageURL(c *gin.Context, page, size int) string {
 	scheme := "http"
-	if c.Request.TLS != nil || strings.HasPrefix(c.GetHeader("X-Forwarded-Proto"), "https") {
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
 		scheme = "https"
 	}
 	// 复制 query 参数，覆盖 page/size

@@ -38,7 +38,10 @@ func (r *NotificationRepo) ListByUser(offset, limit int, userID string, unreadOn
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	if err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&items).Error; err != nil {
+	if int64(offset) >= count {
+		return []model.Notification{}, count, nil
+	}
+	if err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&items).Error; err != nil {
 		return nil, 0, err
 	}
 	if err := r.fillReadFlags(items, userID); err != nil {
@@ -124,13 +127,16 @@ func (r *NotificationRepo) UnreadCount(userID string) (int64, error) {
 // ── WebhookConfig ──
 
 func (r *NotificationRepo) ListWebhooks(offset, limit int) ([]model.WebhookConfig, int64, error) {
-	var items []model.WebhookConfig
+	items := []model.WebhookConfig{}
 	var count int64
 	q := r.db.Model(&model.WebhookConfig{})
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&items).Error
+	if int64(offset) >= count {
+		return items, count, nil
+	}
+	err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&items).Error
 	return items, count, err
 }
 
@@ -141,7 +147,7 @@ func (r *NotificationRepo) ActiveWebhooks() ([]model.WebhookConfig, error) {
 }
 
 func (r *NotificationRepo) CreateWebhook(w *model.WebhookConfig) error {
-	return r.db.Create(w).Error
+	return createWithFlags(r.db, w, w.IsActive, nil)
 }
 
 func (r *NotificationRepo) UpdateWebhook(w *model.WebhookConfig) error {
@@ -159,7 +165,7 @@ func (r *NotificationRepo) CreateWebhookLog(l *model.WebhookLog) error {
 }
 
 func (r *NotificationRepo) ListWebhookLogs(offset, limit int, webhookID string) ([]model.WebhookLog, int64, error) {
-	var items []model.WebhookLog
+	items := []model.WebhookLog{}
 	var count int64
 	q := r.db.Model(&model.WebhookLog{})
 	if webhookID != "" {
@@ -168,6 +174,9 @@ func (r *NotificationRepo) ListWebhookLogs(offset, limit int, webhookID string) 
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&items).Error
+	if int64(offset) >= count {
+		return items, count, nil
+	}
+	err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&items).Error
 	return items, count, err
 }

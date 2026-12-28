@@ -29,6 +29,8 @@ media/
 
 # Environment
 .env
+.env.*
+/deploy/private/
 !.env.example
 
 # 本地开发配置（含 JWT 密钥 / AES key，禁止入库）

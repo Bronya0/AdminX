@@ -47,7 +47,10 @@ func (r *ConfigRepo) List(offset, limit int, search, group string) ([]model.Conf
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Order("created_at DESC").Offset(offset).Limit(limit).Find(&cfgs).Error
+	if int64(offset) >= count {
+		return []model.Config{}, count, nil
+	}
+	err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&cfgs).Error
 	return cfgs, count, err
 }
 
@@ -85,18 +88,7 @@ func (r *ConfigRepo) Groups() ([]string, error) {
 // Create 新增配置。IsActive 带 default:true，GORM 会跳过零值 false，导致停用项被写成启用，
 // 因此插入后若期望停用则显式回写。
 func (r *ConfigRepo) Create(c *model.Config) error {
-	wantActive := c.IsActive
-	if err := r.db.Create(c).Error; err != nil {
-		return err
-	}
-	if wantActive {
-		return nil
-	}
-	if err := r.db.Model(c).Update("is_active", false).Error; err != nil {
-		return err
-	}
-	c.IsActive = false
-	return nil
+	return createWithFlags(r.db, c, c.IsActive, nil)
 }
 
 func (r *ConfigRepo) Update(c *model.Config) error {

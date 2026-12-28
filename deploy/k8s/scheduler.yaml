@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adminx-scheduler
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app: adminx-scheduler }
+  template:
+    metadata:
+      labels: { app: adminx-scheduler }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: scheduler
+          image: registry.example.com/adminx-api:1.0.0
+          command: [server, --scheduler]
+          envFrom:
+            - configMapRef: { name: adminx-config }
+          env:
+            - name: DJA_DATABASE_DSN
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_DATABASE_DSN }
+            - name: DJA_REDIS_URL
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_REDIS_URL }
+            - name: DJA_JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_JWT_SECRET }
+            - name: DJA_SECURITY_AES_KEY
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_SECURITY_AES_KEY }
+            - name: DJA_SECURITY_COMPONENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_SECURITY_COMPONENT_SECRET }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: '1', memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /adminx/api/v1/common/ping/, port: 8000 }
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          # HTTP 进程与数据库就绪不等于调度心跳正常，需另行监控心跳。
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - wget -T 4 -qO- http://127.0.0.1:8000/adminx/api/v1/common/health/ | grep -q '"db":"up"'
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /adminx/api/v1/common/ping/, port: 8000 }
+            periodSeconds: 15
+            timeoutSeconds: 3
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adminx-scheduler-no-ingress
+spec:
+  podSelector:
+    matchLabels: { app: adminx-scheduler }
+  policyTypes: [Ingress]
+  ingress: []

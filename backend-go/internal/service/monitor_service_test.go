@@ -1,8 +1,13 @@
 package service
 
 import (
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"adminx/internal/model"
 	"adminx/internal/repository"
@@ -41,6 +46,37 @@ func TestMonitorService_SampleThrottle(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("1 分钟内重复采样应只落 1 条，实际 %d 条", count)
+	}
+}
+
+func TestMonitorSampleRetryAndConcurrency(t *testing.T) {
+	db := setupTestDB(t)
+	svc := NewMonitorService(repository.NewMonitorRepo(db), nil)
+	var attempts atomic.Int32
+	failure := errors.New("simulated write failure")
+	if err := db.Callback().Create().Before("gorm:create").Register("test:fail_first_sample", func(tx *gorm.DB) {
+		if attempts.Add(1) == 1 {
+			tx.AddError(failure)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.recordSample(&Resources{}); !errors.Is(err, failure) {
+		t.Fatalf("first write should fail: %v", err)
+	}
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := svc.recordSample(&Resources{}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := attempts.Load(); got != 2 || svc.lastIOAt.IsZero() {
+		t.Fatalf("want one failure followed by one successful sample, got %d writes", got)
 	}
 }
 

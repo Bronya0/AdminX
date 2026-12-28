@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: adminx-init
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { app: adminx-init }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: init
+          image: registry.example.com/adminx-api:1.0.0
+          command: [init-data, --password-file, /run/bootstrap/password]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: '1', memory: 256Mi }
+          env:
+            - name: DJA_DATABASE_DSN
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_DATABASE_DSN }
+            - name: DJA_JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_JWT_SECRET }
+          volumeMounts:
+            - { name: bootstrap, mountPath: /run/bootstrap, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 32Mi }
+        - name: bootstrap
+          secret:
+            secretName: adminx-bootstrap
+            defaultMode: 288  # 0440

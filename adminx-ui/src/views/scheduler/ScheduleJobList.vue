@@ -16,7 +16,7 @@
 
     <!-- 操作栏 -->
     <a-card class="table-card">
-      <TableToolbar>
+      <TableToolbar :controls="controls">
         <a-button type="primary" @click="handleAdd"><PlusOutlined /> 新建任务</a-button>
         <a-button @click="handleReload"><ReloadOutlined /> 重载调度器</a-button>
         <template #right>
@@ -25,13 +25,10 @@
       </TableToolbar>
 
       <a-table
-        :columns="columns"
+        v-bind="tableProps"
         :data-source="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        @change="handleTableChange"
         row-key="id"
-        :expand-row-keys="expandedRows"
+        :expanded-row-keys="expandedRows"
         @expand="handleExpand"
       >
         <template #expandIconColumnTitle>
@@ -187,6 +184,7 @@ import { formatDateTime } from '@/utils/format'
 import SearchBar from '@/components/SearchBar.vue'
 import SearchField from '@/components/SearchField.vue'
 import TableToolbar from '@/components/TableToolbar.vue'
+import { useListTable } from '@/composables/useListTable'
 import type { ScheduleJob, JobLog } from '@/types'
 
 // ── 搜索 ──
@@ -201,7 +199,7 @@ const columns = [
   { title: '状态', dataIndex: 'is_active', key: 'is_active', width: 65 },
   { title: '上次结果', key: 'last_result', width: 200 },
   { title: '执行时间', key: 'last_time', width: 150 },
-  { title: '操作', key: 'action', width: 200, fixed: 'right' },
+  { title: '操作', key: 'action', width: 200, fixed: 'right' as const },
 ]
 
 const logColumns = [
@@ -211,9 +209,6 @@ const logColumns = [
   { title: '时间', dataIndex: 'started_at', key: 'started_at', width: 155, customRender: ({ text }: any) => formatDateTime(text) },
 ]
 
-const tableData = ref<ScheduleJob[]>([])
-const loading = ref(false)
-const pagination = ref({ current: 1, pageSize: 10, total: 0, showTotal: (total: number) => `共 ${total} 条` })
 const schedulerRunning = ref(false)
 const runLoadingMap = reactive<Record<string, boolean>>({})
 
@@ -314,16 +309,16 @@ const configToInterval = (json: string) => {
 }
 
 // ── 取数据 ──
-const fetchData = async () => {
-  loading.value = true
-  try {
-    const params: any = { page: pagination.value.current, size: pagination.value.pageSize }
-    if (searchForm.value.search) params.search = searchForm.value.search
-    const res = await scheduleJobApi.getJobs(params)
-    tableData.value = res.results
-    pagination.value.total = res.count
-  } finally { loading.value = false }
-}
+const { controls, tableProps, rows: tableData, loadData: fetchData, handleSearch } = useListTable({
+  id: 'jobs', columns, extraWidth: 56, request: scheduleJobApi.getJobs,
+  filters: () => ({ search: searchForm.value.search || undefined }),
+  onLoaded: ({ results }) => {
+    const visible = new Set(results.map(job => job.id))
+    for (const id of expandedRows.value) {
+      if (!visible.has(id)) collapseLogs(id)
+    }
+  },
+})
 
 const fetchSchedulerStatus = async () => {
   try {
@@ -381,18 +376,19 @@ const handleExpand = async (expanded: boolean, record: ScheduleJob) => {
     if (!expandedRows.value.includes(record.id)) expandedRows.value.push(record.id)
     await loadLogs(record.id)
   } else {
-    expandedRows.value = expandedRows.value.filter((id) => id !== record.id)
-    // 收起时清理缓存并作废在途请求（序号+1），避免下次展开瞬间渲染旧数据造成闪烁
-    clearLogRefreshTimer(record.id)
-    logReqSeq.set(record.id, (logReqSeq.get(record.id) || 0) + 1)
-    delete logMap.value[record.id]
+    collapseLogs(record.id)
   }
 }
 
+function collapseLogs(jobId: string) {
+  expandedRows.value = expandedRows.value.filter(id => id !== jobId)
+  clearLogRefreshTimer(jobId)
+  logReqSeq.set(jobId, (logReqSeq.get(jobId) || 0) + 1)
+  delete logMap.value[jobId]
+}
+
 // ── 操作 ──
-const handleSearch = () => { pagination.value.current = 1; fetchData() }
-const resetSearch = () => { searchForm.value = { search: '' }; pagination.value.current = 1; fetchData() }
-const handleTableChange = (pag: any) => { pagination.value.current = pag.current; pagination.value.pageSize = pag.pageSize; fetchData() }
+const resetSearch = () => { searchForm.value = { search: '' }; handleSearch() }
 
 const displayContent = (job: ScheduleJob) => job.command_type === 'shell' ? (job.command || '-') : (job.handler || '-')
 
@@ -469,10 +465,6 @@ const handleDelete = async (job: ScheduleJob) => {
   try {
     await scheduleJobApi.remove(job.id)
     message.success('已删除')
-    // 删掉当前页最后一行时，按原页码再查会返回空列表（表格空着却显示「共 N 条」）：页码回退一页
-    if (tableData.value.length === 1 && pagination.value.current > 1) {
-      pagination.value.current -= 1
-    }
     fetchData()
   } catch { /* interceptor handles error */ }
 }

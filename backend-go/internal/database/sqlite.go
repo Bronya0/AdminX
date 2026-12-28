@@ -92,7 +92,7 @@ func SQLiteStatements() []string {
 			username TEXT NOT NULL,
 			ip TEXT DEFAULT '',
 			user_agent TEXT NOT NULL DEFAULT '',
-			success INTEGER NOT NULL DEFAULT 1,
+			success INTEGER NOT NULL,
 			message TEXT NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,

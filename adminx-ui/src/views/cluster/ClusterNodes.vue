@@ -83,12 +83,10 @@
 
     <!-- 节点表格 -->
     <a-card style="margin-top: 16px">
+      <TableToolbar :controls="controls" />
       <a-table
-        :columns="columns"
+        v-bind="tableProps"
         :data-source="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        @change="handleTableChange"
         row-key="id"
       >
         <template #bodyCell="{ column, record }">
@@ -223,6 +221,8 @@ import {
   DeleteOutlined,
 
 } from '@ant-design/icons-vue'
+import TableToolbar from '@/components/TableToolbar.vue'
+import { useListTable } from '@/composables/useListTable'
 import { clusterApi } from '@/api/cluster'
 import { formatDateTime } from '@/utils/format'
 import type { ClusterNode, ClusterOverview } from '@/types'
@@ -237,24 +237,15 @@ const columns = [
   { title: '版本', dataIndex: 'version', key: 'version', width: 120 },
   { title: '最后心跳', key: 'last_heartbeat', width: 180 },
   { title: '启用', key: 'is_active', width: 100 },
-  { title: '操作', key: 'action', width: 200, fixed: 'right' },
+  { title: '操作', key: 'action', width: 200, fixed: 'right' as const },
 ]
 
 // 状态
-const loading = ref(false)
-const tableData = ref<ClusterNode[]>([])
 const overview = reactive<ClusterOverview>({
   total: 0,
   online: 0,
   offline: 0,
   nodes: [],
-})
-const pagination = reactive({
-  current: 1,
-  pageSize: 10,
-  total: 0,
-  showSizeChanger: true,
-  showTotal: (total: number) => `共 ${total} 条`,
 })
 const searchForm = reactive({
   search: '',
@@ -311,45 +302,21 @@ const formatTime = (time: string) => {
 }
 
 // 加载数据
-const loadData = async () => {
-  loading.value = true
-  try {
-    // 概览与列表无依赖，并行取
-    const [overviewRes, res] = await Promise.all([
-      clusterApi.getOverview(),
-      clusterApi.getNodes({
-        page: pagination.current,
-        size: pagination.pageSize,
-        search: searchForm.search,
-        status: searchForm.status,
-      }),
-    ])
-    Object.assign(overview, overviewRes)
-    tableData.value = res.results
-    pagination.total = res.count
-  } finally {
-    loading.value = false
-  }
-}
-
-// 搜索
-const handleSearch = () => {
-  pagination.current = 1
-  loadData()
-}
+const { controls, tableProps, rows: tableData, loadData, handleSearch } = useListTable({
+  id: 'nodes', columns,
+  filters: () => ({ ...searchForm }),
+  request: async params => {
+    const [summary, page] = await Promise.all([clusterApi.getOverview(), clusterApi.getNodes(params)])
+    return { ...page, summary }
+  },
+  onLoaded: result => Object.assign(overview, result.summary),
+})
 
 // 重置搜索
 const resetSearch = () => {
   searchForm.search = ''
   searchForm.status = undefined
   handleSearch()
-}
-
-// 表格变化
-const handleTableChange = (pag: any) => {
-  pagination.current = pag.current
-  pagination.pageSize = pag.pageSize
-  loadData()
 }
 
 // 新增
@@ -392,10 +359,6 @@ const handleDelete = async (record: ClusterNode) => {
   try {
     await clusterApi.deleteNode(record.id)
     message.success('删除成功')
-    // 删掉当前页最后一行时，按原页码再查会返回空列表（表格空着却显示「共 N 条」）：页码回退一页
-    if (tableData.value.length === 1 && pagination.current > 1) {
-      pagination.current -= 1
-    }
     loadData()
   } catch { /* interceptor handles error */ }
 }

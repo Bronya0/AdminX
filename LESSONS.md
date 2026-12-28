@@ -28,3 +28,5 @@
 [gorm] 2026-10-19 高危：事务里跑 bcrypt 逐条比对（history_count 上限 100）会攥连接 20~40s，SQLite 单连接下整站卡死；慢操作必须移出事务。@service/policy_service.go
 [前端] 2026-10-19 中危：rc-table 树形只判 children 字段是否存在（空数组为真），叶子输出 children:[] 会多出展开图标。@utils/menuTree.ts
 [gorm] 2026-10-19 高危：审计快照比对比下游校验先跑，2MB body 可攒十几万 key，IN 占位符撞库参数上限，本该 400 变 500。@handler/config_handler.go
+2026-12-28 | gorm | high | 登录失败写成成功 → 布尔零值必须回读验证 | backend-go/internal/model/user.go | .ally/lessons/gorm-bool-defaults.md
+2026-12-29 | sqlite | medium | UTC 范围漏查 → 先转写入时区 | backend-go/internal/handler/filters.go | .ally/lessons/sqlite-range.md

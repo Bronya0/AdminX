@@ -40,7 +40,7 @@
             <a-select-option :value="false">离线</a-select-option>
           </a-select>
         </SearchField>
-        <SearchField label="最后登录" style="flex: 0 0 260px">
+        <SearchField label="最后登录" style="flex: 1 1 420px">
           <a-range-picker
             v-model:value="searchForm.loginRange"
             show-time
@@ -50,7 +50,6 @@
         </SearchField>
 
         <template #actions>
-          <span class="list-count">共 {{ pagination.total }} 条</span>
           <a-button type="primary" @click="handleSearch">
             <SearchOutlined /> 查询
           </a-button>
@@ -65,14 +64,10 @@
     </a-card>
 
     <a-card class="table-card">
-
-      <!-- 表格 -->
+      <TableToolbar :controls="controls" />
       <a-table
-        :columns="columns"
+        v-bind="tableProps"
         :data-source="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        @change="handleTableChange"
         table-layout="fixed"
         row-key="id"
       >
@@ -258,6 +253,8 @@ import type { Dayjs } from 'dayjs'
 import { userApi, roleApi, authApi } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/format'
+import TableToolbar from '@/components/TableToolbar.vue'
+import { useListTable } from '@/composables/useListTable'
 import SearchBar from '@/components/SearchBar.vue'
 import SearchField from '@/components/SearchField.vue'
 import type { Menu, User } from '@/types'
@@ -277,19 +274,10 @@ const columns = [
   { title: '状态', key: 'is_active', width: 100 },
   { title: '最后登录', dataIndex: 'last_login', key: 'last_login', width: 160, customRender: ({ text }: any) => formatDateTime(text) },
   // 操作列固定宽度：fixed 布局下剩余空间按列宽比例分给其它列，不会把按钮顶出去
-  { title: '操作', key: 'action', width: 180 },
+  { title: '操作', key: 'action', width: 180, fixed: 'right' as const },
 ]
 
 // 状态
-const loading = ref(false)
-const tableData = ref<User[]>([])
-const pagination = reactive({
-  current: 1,
-  pageSize: 10,
-  total: 0,
-  showSizeChanger: true,
-  showTotal: (total: number) => `共 ${total} 条`,
-})
 const searchForm = reactive({
   search: '',
   is_active: undefined as boolean | undefined,
@@ -476,30 +464,17 @@ const newPassword = ref('')
 const currentUser = ref<User | null>(null)
 
 // 加载数据
-// 请求序号守卫：快速翻页时先发出的慢回包不能把新页数据盖掉（表格与分页高亮错位）
-let dataReqSeq = 0
-
-const loadData = async () => {
-  const seq = ++dataReqSeq
-  loading.value = true
-  try {
-    const res = await userApi.getUsers({
-      page: pagination.current,
-      size: pagination.pageSize,
-      search: searchForm.search,
-      is_active: searchForm.is_active,
-      role: searchForm.role,
-      online: searchForm.online,
-      last_login_after: searchForm.loginRange?.[0]?.toISOString(),
-      last_login_before: searchForm.loginRange?.[1]?.toISOString(),
-    })
-    if (seq !== dataReqSeq) return
-    tableData.value = res.results
-    pagination.total = res.count
-  } finally {
-    if (seq === dataReqSeq) loading.value = false
-  }
-}
+const { controls, tableProps, rows: tableData, loadData, handleSearch, current } = useListTable({
+  id: 'users', columns, request: userApi.getUsers,
+  filters: () => ({
+    search: searchForm.search,
+    is_active: searchForm.is_active,
+    role: searchForm.role,
+    online: searchForm.online,
+    last_login_after: searchForm.loginRange?.[0]?.toISOString(),
+    last_login_before: searchForm.loginRange?.[1]?.toISOString(),
+  }),
+})
 
 // 加载角色选项
 const loadRoles = async () => {
@@ -514,12 +489,6 @@ const loadRoles = async () => {
   }
 }
 
-// 搜索
-const handleSearch = () => {
-  pagination.current = 1
-  loadData()
-}
-
 // 重置搜索
 const resetSearch = () => {
   searchForm.search = ''
@@ -528,13 +497,6 @@ const resetSearch = () => {
   searchForm.online = undefined
   searchForm.loginRange = undefined
   handleSearch()
-}
-
-// 表格变化
-const handleTableChange = (pag: any) => {
-  pagination.current = pag.current
-  pagination.pageSize = pag.pageSize
-  loadData()
 }
 
 // 新增
@@ -589,10 +551,6 @@ const handleDelete = (record: User) => {
     onOk: async () => {
       await userApi.deleteUser(record.id)
       message.success('删除成功')
-      // 删掉当前页最后一行时，按原页码再查会返回空列表（表格空着却显示「共 N 条」）：页码回退一页
-      if (tableData.value.length === 1 && pagination.current > 1) {
-        pagination.current -= 1
-      }
       loadData()
     },
   })
@@ -646,7 +604,7 @@ const handleModalOk = async () => {
       message.success('创建成功')
       // 新用户按排序不落在当前页时表格毫无变化，用户会以为没保存成功而重复提交：
       // 只在新增成功后回到第 1 页（编辑/删除保持原页码）
-      pagination.current = 1
+      current.value = 1
     }
 
     modalVisible.value = false

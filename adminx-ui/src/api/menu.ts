@@ -4,9 +4,7 @@ import type { Menu } from '@/types'
 // 菜单管理 API
 export const menuApi = {
   // 获取菜单列表（扁平，不分页）
-  getMenus: (params?: { search?: string }): Promise<Menu[]> =>
-    request.get('/menu/', { params }),
-
+  getMenus: (): Promise<Menu[]> => request.get('/menu/'),
 
   // 获取菜单详情
   getMenu: (id: string): Promise<Menu> =>
@@ -23,8 +21,4 @@ export const menuApi = {
   // 删除菜单
   deleteMenu: (id: string): Promise<void> =>
     request.delete(`/menu/${id}/`),
-
-  // 移动菜单
-  moveMenu: (data: { id: string; target_id: string; position: 'first-child' | 'last-child' | 'left' | 'right' }): Promise<void> =>
-    request.post('/menu/move/', data),
 }

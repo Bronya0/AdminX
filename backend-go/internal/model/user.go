@@ -128,7 +128,7 @@ type UserLoginLog struct {
 	Username  string     `gorm:"size:128;not null" json:"username"`
 	IP        string     `gorm:"size:39" json:"ip"`
 	UserAgent string     `gorm:"type:text;not null;default:''" json:"user_agent"`
-	Success   bool       `gorm:"not null;default:true" json:"success"`
+	Success   bool       `gorm:"not null" json:"success"` // 必须写入实际结果，default:true 会把失败日志写成成功
 	Message   string     `gorm:"size:255;not null;default:''" json:"message"`
 	CreatedAt time.Time  `gorm:"index;autoCreateTime" json:"created_at"`
 }

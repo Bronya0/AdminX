@@ -1,0 +1,129 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: adminx-config
+data:
+  DJA_SECURITY_CORS_ALLOWED_ORIGINS: https://admin.example.com
+  DJA_SECURITY_WS_ALLOWED_ORIGINS: https://admin.example.com
+  DJA_DATABASE_MAX_OPEN_CONNS: '20'
+  DJA_DATABASE_MAX_IDLE_CONNS: '5'
+  DJA_DATABASE_CONN_MAX_LIFETIME: 1h
+  DJA_LOGGING_LEVEL: info
+  DJA_SCHEDULER_LOCK_TTL_SEC: '30'
+  DJA_SECURITY_TRUST_PROXY_HEADERS: 'false'
+  TZ: Asia/Shanghai
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: adminx-media
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 10Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app: adminx-api }
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adminx-api
+spec:
+  replicas: 1
+  # 默认存储只有一个挂载点，避免滚动过程中两个节点同时挂载。
+  strategy: { type: Recreate }
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app: adminx-api }
+  template:
+    metadata:
+      labels: { app: adminx-api }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: registry.example.com/adminx-api:1.0.0
+          ports:
+            - { name: http, containerPort: 8000 }
+          envFrom:
+            - configMapRef: { name: adminx-config }
+          env:
+            - name: DJA_DATABASE_DSN
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_DATABASE_DSN }
+            - name: DJA_REDIS_URL
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_REDIS_URL }
+            - name: DJA_JWT_SECRET
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_JWT_SECRET }
+            - name: DJA_SECURITY_AES_KEY
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_SECURITY_AES_KEY }
+            - name: DJA_SECURITY_COMPONENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: adminx-runtime, key: DJA_SECURITY_COMPONENT_SECRET }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: '1', memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /adminx/api/v1/common/ping/, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /adminx/api/v1/common/ping/, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - wget -T 4 -qO- http://127.0.0.1:8000/adminx/api/v1/common/health/ | grep -q '"db":"up"'
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: media, mountPath: /app/media }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: media
+          persistentVolumeClaim: { claimName: adminx-media }
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+# 需要支持 NetworkPolicy 的 CNI；只允许同命名空间的 Web 转发 API。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adminx-api-from-web
+spec:
+  podSelector:
+    matchLabels: { app: adminx-api }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: adminx-web }
+      ports:
+        - { protocol: TCP, port: 8000 }
